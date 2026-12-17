@@ -135,12 +135,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .rank li{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center}
 .rank li .meter{grid-column:2/-1;height:6px}
 .rank .av{width:34px;height:34px;font-size:17px;border-radius:11px;grid-row:span 2}
-.couple{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.person{background:var(--soft);border-radius:16px;padding:12px;display:flex;gap:10px;align-items:center}
-.person .ini{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:var(--c);flex:none}
-.person b{display:block;font:800 18px Fraunces,serif}
-.splitbar{display:flex;height:12px;border-radius:9px;overflow:hidden;margin:12px 0 8px;background:var(--soft)}
-.splitbar i{display:block;height:100%;transition:width .6s}
 .balance{padding:10px 12px;border-radius:14px;background:light-dark(#fff3e0,#3a2a12);font-weight:600;font-size:14px}
 .save{display:flex;gap:14px;align-items:center}
 .save .e{flex:none;width:56px;height:56px;display:grid;place-items:center;font-size:36px;line-height:1;border-radius:18px;background:light-dark(#fde8ef,#3a2229);animation:bob 3s ease-in-out infinite}
@@ -421,10 +415,7 @@ label.inline{display:flex;align-items:center;gap:10px;font-weight:600;color:var(
       <label>Data<input type="date" id="dbDate" required></label>
       <label>Mercado<input id="dbStore" list="storeList" placeholder="ex.: Atacadão"></label>
     </div>
-    <div class="f2">
-      <label>Quem pagou<select id="dbPayer"></select></label>
-      <label>Forma de pagamento<select id="dbPay"></select></label>
-    </div>
+    <label>Forma de pagamento<select id="dbPay"></select></label>
     <div class="prow phead"><span>Produto</span><span>Qtd</span><span>Preço un.</span><span class="tt">Total</span><span></span></div>
     <div id="dbRows" style="display:grid;gap:6px"></div>
     <button type="button" class="btn ghost sm" id="dbAdd">＋ Item</button>
@@ -509,8 +500,9 @@ const DEF_CATS=[
  {k:'casa',n:'Casa e utilidades',e:'🏠',c:'#6c757d'},{k:'outros',n:'Outros',e:'🛒',c:'#8a8f98'}];
 const COLORS=['#3fa34d','#d9534f','#e8a417','#c27a32','#a0522d','#2f8fd1','#3bb3c9','#7b4fd0','#e2559a','#6c757d','#ff8a3d','#1f6f4a','#264653','#b5179e','#8a8f98'];
 const EMOJIS=['🥦','🍎','🍌','🥕','🍅','🥩','🍗','🐟','🥚','🧀','🥛','🍚','🍝','🥫','🫘','🍞','☕','🥤','🍺','🍷','🧃','🍕','🍦','🍫','🍪','🧽','🧼','🧴','🧻','🪥','🐶','🐱','👶','💊','🏠','💡','🎉','🛒'];
-const DEF_PAYS=['Pix','Débito','Crédito','Vale-alimentação','Dinheiro'];
-const WIDGETS=[['saldo','💰 Gasto e orçamento'],['base','📋 Planejamento (custo base e lista)'],['casal','💑 Quem pagou e divisão'],['cats','🧺 Por categoria'],['meses','📊 Últimos 6 meses'],['top','🏆 O que mais pesou'],['precos','📈 Preços subindo e caindo'],['mercados','🏪 Mercados'],['economia','🐷 Economia vs média']];
+const OLD_PAYS=['Pix','Débito','Crédito','Vale-alimentação','Dinheiro'],DEF_PAYS=['Pix','Vale-alimentação'];
+const payLook=k=>{const n=norm(k);return /pix/.test(n)?{e:'⚡',c:'#32bcad'}:/vale|vr|va\b|alimenta|refei/.test(n)?{e:'🍽️',c:'#ff8a3d'}:/dinheiro/.test(n)?{e:'💵',c:'#3fa34d'}:{e:'💳',c:'#7b4fd0'}};
+const WIDGETS=[['saldo','💰 Gasto e orçamento'],['base','📋 Planejamento (custo base e lista)'],['pagamento','💳 Como pagamos (Pix, vale…)'],['cats','🧺 Por categoria'],['meses','📊 Últimos 6 meses'],['top','🏆 O que mais pesou'],['precos','📈 Preços subindo e caindo'],['mercados','🏪 Mercados'],['economia','🐷 Economia vs média']];
 
 /* Sugestões: [nome, categoria, unidade, qtd/mês, preço médio estimado (R$, fim de 2026), todo mês?] */
 const SEED=[
@@ -536,13 +528,14 @@ function applyPrefs(){if(prefs.theme==='auto')delete document.documentElement.da
 
 /* ---------- estado e sincronização ---------- */
 /* Tudo numa tabela: produto (p_…), compra (c_…) e config. Cópia local + fila para o Supabase. */
-const DEF_CFG=()=>({budget:0,cats:{},catList:null,people:['',''],split:50,stores:[],pays:[...DEF_PAYS],widgets:{}});
+const DEF_CFG=()=>({budget:0,cats:{},catList:null,people:['',''],stores:[],pays:[...DEF_PAYS],widgets:{}});
 let P={}, C={}, cfg=DEF_CFG(), outbox={}, db=null, mode='carregando', SC={};
 let curMonth=today().slice(0,7), view='', pCat='todos', editingP=null, editingC=null, editingCat=null, buyFromCart=false, popId=null;
 const newIds=new Set();
 
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({P,C,cfg,outbox}))}catch(e){}}
 function loadLocal(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){P=d.P||{};C=d.C||{};cfg={...DEF_CFG(),...(d.cfg||{})};outbox=d.outbox||{}}}catch(e){}}
+function migrate(){if(JSON.stringify(cfg.pays)===JSON.stringify(OLD_PAYS)){cfg={...cfg,pays:[...DEF_PAYS]};putCfg()}}
 function syncLabel(){const n=Object.keys(outbox).length;$('sync').classList.toggle('on',mode==='nuvem'&&!n);$('syncState').textContent=mode==='nuvem'?(n?`${n} pendente${n>1?'s':''}`:'Sincronizado'):(mode==='carregando'?'Conectando…':'Offline')}
 const authErr=e=>e?.code==='PGRST301'||/JWT/i.test(e?.message||'');
 let flushing=false;
@@ -577,7 +570,7 @@ async function pull(){
       else if(o.tipo==='produto')nP[o.id]=o.d;else if(o.tipo==='compra')nC[o.id]=o.d;else if(o.tipo==='config')nCfg=o.d;
     }
     const nc={...DEF_CFG(),...(nCfg||{})},changed=JSON.stringify([P,C,cfg])!==JSON.stringify([nP,nC,nc]);
-    P=nP;C=nC;cfg=nc;SC={};
+    P=nP;C=nC;cfg=nc;SC={};migrate();
     mode='nuvem';saveLocal();
     if(changed&&!document.querySelector('dialog[open]')&&!document.activeElement?.closest?.('.li,#v-ajustes'))render();
   }catch(e){if(authErr(e))showLogin();else{mode='offline';render()}}
@@ -590,8 +583,6 @@ const catOf=k=>cats().find(c=>c.k===k)||cats().find(c=>c.k==='outros')||DEF_CATS
 const catIdx=k=>{const i=cats().findIndex(c=>c.k===k);return i<0?99:i};
 const catOpts=()=>cats().map(c=>`<option value="${esc(c.k)}">${c.e} ${esc(c.n)}</option>`).join('');
 const people=()=>[cfg.people?.[0]||'Pessoa 1',cfg.people?.[1]||'Pessoa 2'];
-const PCOL=['#ff8a3d','#2f8fd1'];
-const payerName=v=>v==='p0'?people()[0]:v==='p1'?people()[1]:v==='juntos'?'Juntos':'';
 
 /* ---------- cálculos ---------- */
 const prods=()=>Object.values(P).sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||a.name.localeCompare(b.name,'pt-BR'));
@@ -679,18 +670,12 @@ function rMes(){
     <div><span>Custo base do mês</span><b class="num" data-money="${bc}" data-key="base"></b><span>${prods().filter(p=>p.monthly).length} itens “todo mês”</span></div>
     <div><span>Lista atual</span><b class="num" data-money="${L.reduce((s,p)=>s+lineTotal(p),0)}" data-key="lst"></b><span>${L.length} itens · ${L.filter(p=>p.list.cart).length} no carrinho</span></div></div>
     ${bud?`<p class="small muted" style="margin:10px 0 0">${bc>bud?'⚠️ O custo base já passa do orçamento — vale rever as quantidades.':`✅ O custo base cabe no orçamento e sobram ${brl(bud-bc)} para extras.`}</p>`:'<p class="small muted" style="margin:10px 0 0">O custo base soma os itens marcados como “todo mês” pelo preço médio.</p>'}</div>`)}
-  if(W('casal')){
-    const paid=[0,0];let joint=0,none=0;const byPay={};
-    for(const c of monthBuys(curMonth)){const t=buyTotal(c);if(c.payer==='p0')paid[0]+=t;else if(c.payer==='p1')paid[1]+=t;else if(c.payer==='juntos')joint+=t;else none+=t;const k=c.pay||'Não informado';byPay[k]=(byPay[k]||0)+t}
-    const ind=paid[0]+paid[1],sp=cfg.split??50,bal=paid[0]-ind*sp/100,[n0,n1]=people();
-    out.push(`<div class="card"><div class="card-h"><h2><span class="ic">💑</span>Quem pagou</h2></div>
-    ${ind||joint?`<div class="couple">${[0,1].map(i=>`<div class="person"><div class="ini" style="--c:${PCOL[i]}">${esc(people()[i][0]||'?')}</div><div><span class="small muted">${esc(people()[i])}</span><b class="num">${brl(paid[i])}</b></div></div>`).join('')}</div>
-      <div class="splitbar"><i style="width:${ind?paid[0]/ind*100:50}%;background:${PCOL[0]}"></i><i style="width:${ind?paid[1]/ind*100:50}%;background:${PCOL[1]}"></i></div>
-      ${joint?`<p class="small muted" style="margin:0 0 8px">Pago juntos: <b>${brl(joint)}</b></p>`:''}
-      ${ind?`<div class="balance">${Math.abs(bal)<0.5?'🤝 Divisão equilibrada, ninguém deve nada.':`💸 ${esc(bal>0?n1:n0)} deve <b>${brl(Math.abs(bal))}</b> para ${esc(bal>0?n0:n1)}`} <span class="muted small">(divisão ${sp}/${100-sp})</span></div>`:''}`
-      :`<p class="muted" style="margin:0">Escolham “quem pagou” ao salvar uma compra para ver a divisão entre vocês. Os nomes ficam em <a href="#ajustes">Ajustes</a>.</p>`}
-    ${Object.keys(byPay).length?`<p class="small" style="margin:14px 0 8px"><b>Formas de pagamento</b></p><ul class="rank">${Object.entries(byPay).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<li><span>💳</span><span>${esc(k)}</span><b class="num">${brl(v)}</b></li>`).join('')}</ul>`:''}
-    ${none&&(ind||joint)?`<p class="small muted" style="margin:8px 0 0">${brl(none)} sem pagador marcado.</p>`:''}</div>`)}
+  if(W('pagamento')){
+    const byPay={};for(const c of monthBuys(curMonth)){const k=c.pay||'Não informado';byPay[k]=(byPay[k]||0)+buyTotal(c)}
+    const ps=Object.entries(byPay).sort((a,b)=>b[1]-a[1]),sum=ps.reduce((s,x)=>s+x[1],0);
+    out.push(`<div class="card"><div class="card-h"><h2><span class="ic">💳</span>Como pagamos</h2></div>
+    ${ps.length?`<ol class="rank">${ps.map(([k,v])=>{const m=payLook(k);return `<li style="--c:${m.c}"><span class="av">${m.e}</span><span>${esc(k)} <span class="small muted">${Math.round(v/sum*100)}%</span></span><b class="num">${brl(v)}</b><div class="meter"><i style="--w:${v/sum*100}%"></i></div></li>`}).join('')}</ol>`
+    :'<p class="muted" style="margin:0">Escolham a forma de pagamento ao salvar uma compra para ver quanto foi no Pix e quanto no vale.</p>'}</div>`)}
   if(W('cats')){
     const cs=Object.entries(byCat(curMonth)).sort((a,b)=>b[1]-a[1]),sum=cs.reduce((s,x)=>s+x[1],0);let acc=0;
     out.push(`<div class="card"><div class="card-h"><h2><span class="ic">🧺</span>Por categoria</h2><button class="btn sm ghost" data-budget>Limites</button></div>
@@ -775,18 +760,16 @@ function rCompras(){
   const bs=all.filter(c=>!q||norm([c.store,c.note,...(c.items||[]).map(i=>P[i.pid]?.name||i.name)].join(' ')).includes(q));
   $('buyStats').innerHTML=`<div><span>Total do mês</span><b class="num" data-money="${tot}" data-key="btot"></b></div><div><span>Compras</span><b>${all.length}</b></div><div><span>Ticket médio</span><b class="num">${brl(all.length?tot/all.length:0)}</b></div>`;
   $('buyBody').innerHTML=bs.length?`<div class="stag">${bs.map(c=>{const d=new Date(c.date+'T12:00'),its=c.items||[];return `<button class="buy" data-id="${c.id}"><div class="d"><b>${d.getDate()}</b>${MES3[d.getMonth()]}</div><div class="i"><b>${esc(c.store||'Compra')}</b>
-    ${c.payer||c.pay||+c.disc?`<div class="pills" style="margin:4px 0">${c.payer?`<span class="pill">👤 ${esc(payerName(c.payer))}</span>`:''}${c.pay?`<span class="pill">💳 ${esc(c.pay)}</span>`:''}${+c.disc?`<span class="pill ok">🏷 −${brl(c.disc)}</span>`:''}</div>`:''}
+    ${c.pay||+c.disc?`<div class="pills" style="margin:4px 0">${c.pay?`<span class="pill">${payLook(c.pay).e} ${esc(c.pay)}</span>`:''}${+c.disc?`<span class="pill ok">🏷 −${brl(c.disc)}</span>`:''}</div>`:''}
     <div class="muted small">${its.length} ite${its.length===1?'m':'ns'} · ${esc(its.slice(0,4).map(i=>P[i.pid]?.name||i.name).join(', '))}${its.length>4?'…':''}${c.note?' · '+esc(c.note):''}</div></div><div class="t num">${brl(buyTotal(c))}</div></button>`}).join('')}</div>`
     :`<div class="empty"><span class="big-e">🧾</span><h2>${q?'Nada encontrado':'Nenhuma compra em '+mLabel(curMonth)}</h2><p>${q?'Tente outro nome.':'Use a <b>Lista</b> no mercado e toque em <b>Fechar compra</b>, ou registre uma compra pelo botão acima (dá pra lançar pelo cupom fiscal).'}</p></div>`;
 }
 
 function rAjustes(){
-  const [n0,n1]=people(),sp=cfg.split??50;
   $('v-ajustes').innerHTML=`<div class="set stag">
   <div class="card"><div class="card-h"><h2><span class="ic">💑</span>O casal</h2></div>
     <div class="f2"><label>Nome 1<input data-person="0" value="${esc(cfg.people?.[0]||'')}" placeholder="Pessoa 1"></label><label>Nome 2<input data-person="1" value="${esc(cfg.people?.[1]||'')}" placeholder="Pessoa 2"></label></div>
-    <label style="margin-top:14px">Divisão das contas: <span id="splitTxt" style="color:var(--ink)">${esc(n0)} ${sp}% · ${esc(n1)} ${100-sp}%</span><input type="range" min="0" max="100" step="5" id="splitR" value="${sp}" style="padding:0;min-height:30px;border:0;accent-color:var(--accent)"></label>
-    <p class="small muted" style="margin:6px 0 0">Usada no cartão “Quem pagou” para dizer quem deve quanto.</p></div>
+    <p class="small muted" style="margin:10px 0 0">Usados só na saudação do topo.</p></div>
   <div class="card"><div class="card-h"><h2><span class="ic">🧺</span>Categorias</h2><button class="btn sm primary" id="catNew">＋ Nova</button></div>
     <div class="edlist">${cats().map((c,i)=>`<div class="ed" style="--c:${c.c}"><span class="av">${c.e}</span><span class="n">${esc(c.n)}<br><span class="small muted">${Object.values(P).filter(p=>(p.cat||'outros')===c.k).length} produtos</span></span>
       <button data-cmove="${i}" data-d="-1" aria-label="Subir ${esc(c.n)}" ${i===0?'disabled':''}>↑</button><button data-cmove="${i}" data-d="1" aria-label="Descer ${esc(c.n)}" ${i===cats().length-1?'disabled':''}>↓</button><button data-cedit="${esc(c.k)}" aria-label="Editar ${esc(c.n)}">✏️</button></div>`).join('')}</div>
@@ -856,8 +839,6 @@ function openBuy(c,fromCart=false){
   editingC=c;buyFromCart=fromCart;
   $('dbTitle').textContent=c?(fromCart?'🧾 Fechar compra':'✏️ Editar compra'):'🧾 Registrar compra';
   $('dbDate').value=c?.date||today();$('dbStore').value=c?.store||'';
-  $('dbPayer').innerHTML=`<option value="">—</option><option value="p0">${esc(people()[0])}</option><option value="p1">${esc(people()[1])}</option><option value="juntos">Juntos / conta conjunta</option>`;
-  $('dbPayer').value=c?.payer||'';
   const pays=[...new Set([...(cfg.pays||[]),...(c?.pay?[c.pay]:[])])];
   $('dbPay').innerHTML=`<option value="">—</option>`+pays.map(s=>`<option>${esc(s)}</option>`).join('');$('dbPay').value=c?.pay||'';
   $('dbDisc').value=fN(c?.disc||'');$('dbNote').value=c?.note||'';
@@ -868,7 +849,7 @@ function openBuyFromCart(){
   const items=listItems().filter(p=>p.list.cart).map(p=>({pid:p.id,name:p.name,qty:+p.list.qty||1,price:num(p.list.price)>0?num(p.list.price):'',ph:pStats(p).avg}));
   if(!items.length)return toast('Marque ✓ nos itens que estão no carrinho');
   const last=buys()[0];
-  openBuy({id:uid('c'),items,date:today(),store:last?.store||'',payer:last?.payer||'',pay:last?.pay||''},true);
+  openBuy({id:uid('c'),items,date:today(),store:last?.store||'',pay:last?.pay||''},true);
 }
 $('dbAdd').onclick=()=>{$('dbRows').insertAdjacentHTML('beforeend',rowHTML());$('dbRows').lastElementChild.querySelector('.rn').focus()};
 $('dbRows').addEventListener('input',e=>{
@@ -886,7 +867,7 @@ $('fBuy').addEventListener('submit',e=>{
   const items=rows.map(r=>{let p=findByName(r.name);if(!p){p={id:uid('p'),name:r.name,cat:'outros',unit:'un',qty:1,ref:r.price||r.ph,monthly:false};putP(p);created++}
     return {pid:p.id,name:p.name,cat:p.cat,qty:r.qty>0?r.qty:1,price:r.price>0?r.price:r.ph}});
   const disc=num($('dbDisc').value),store=$('dbStore').value.trim();
-  const c={id:editingC?.id||uid('c'),date:$('dbDate').value,store,payer:$('dbPayer').value,pay:$('dbPay').value,disc:disc>0?disc:0,note:$('dbNote').value.trim(),items};
+  const c={id:editingC?.id||uid('c'),date:$('dbDate').value,store,pay:$('dbPay').value,disc:disc>0?disc:0,note:$('dbNote').value.trim(),items};
   putC(c);
   if(store&&!(cfg.stores||[]).some(s=>norm(s)===norm(store))){cfg={...cfg,stores:[...(cfg.stores||[]),store]};putCfg()}
   const wasCart=buyFromCart;
@@ -1018,11 +999,9 @@ $('v-ajustes').addEventListener('click',e=>{
   else if(t.id==='logout')logout();
 });
 $('v-ajustes').addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id==='storeIn')$('storeAdd').click();if(e.target.id==='payIn')$('payAdd').click()});
-$('v-ajustes').addEventListener('input',e=>{if(e.target.id==='splitR'){const v=+e.target.value;$('splitTxt').textContent=`${people()[0]} ${v}% · ${people()[1]} ${100-v}%`}});
 $('v-ajustes').addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.person!=null){const ps=[...(cfg.people||['',''])];ps[+t.dataset.person]=t.value.trim();cfg={...cfg,people:ps};putCfg();greet();toast('✅ Nome salvo')}
-  else if(t.id==='splitR'){cfg={...cfg,split:+t.value};putCfg();play('tap')}
   else if(t.dataset.widget){cfg={...cfg,widgets:{...(cfg.widgets||{}),[t.dataset.widget]:t.checked}};putCfg();play('tap')}
   else if(t.id==='prefSound'){prefs.sound=t.checked;savePrefs();play('pop')}
   else if(t.id==='prefMotion'){prefs.motion=t.checked;savePrefs()}
@@ -1031,8 +1010,8 @@ $('v-ajustes').addEventListener('change',e=>{
 /* ---------- exportar / backup ---------- */
 function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function exportCSV(){
-  const rows=[['data','mercado','quem_pagou','pagamento','produto','categoria','quantidade','preco_unitario','total']];
-  for(const c of buys().slice().reverse())for(const i of c.items||[]){const p=P[i.pid];rows.push([c.date,c.store||'',payerName(c.payer),c.pay||'',p?.name||i.name,catOf(p?.cat||i.cat).n,fN(i.qty),fN(i.price),fN((+i.qty||0)*(+i.price||0))])}
+  const rows=[['data','mercado','pagamento','produto','categoria','quantidade','preco_unitario','total']];
+  for(const c of buys().slice().reverse())for(const i of c.items||[]){const p=P[i.pid];rows.push([c.date,c.store||'',c.pay||'',p?.name||i.name,catOf(p?.cat||i.cat).n,fN(i.qty),fN(i.price),fN((+i.qty||0)*(+i.price||0))])}
   if(rows.length<2)return toast('Nenhuma compra para exportar');
   download(`compras-mercado-${today()}.csv`,new Blob(['﻿'+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
 }
@@ -1111,7 +1090,7 @@ async function logout(){
   if(Object.keys(outbox).length&&!sure){sure=true;toast('Há alterações ainda não enviadas. Toque em Sair de novo para descartar.');return}
   if(db)await db.auth.signOut({scope:'local'});P={};C={};cfg=DEF_CFG();outbox={};try{localStorage.removeItem(LS)}catch(e){}render();showLogin()}
 
-applyPrefs();loadLocal();route();
+applyPrefs();loadLocal();migrate();route();
 (async()=>{
   if(!window.supabase||!CFG.url){mode='offline';render();return}
   db=window.supabase.createClient(CFG.url,CFG.anon,{auth:{persistSession:true,autoRefreshToken:true}});
