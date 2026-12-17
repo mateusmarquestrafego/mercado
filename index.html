@@ -139,6 +139,22 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .save{display:flex;gap:14px;align-items:center}
 .save .e{flex:none;width:56px;height:56px;display:grid;place-items:center;font-size:36px;line-height:1;border-radius:18px;background:light-dark(#fde8ef,#3a2229);animation:bob 3s ease-in-out infinite}
 .save>div{flex:1}
+.rep-head{font-size:15px;line-height:1.55;margin:0}
+.rep-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:14px}
+.rep-b{background:var(--soft);border-radius:16px;padding:12px 14px}
+.rep-b h3{font:800 14px Inter,sans-serif;margin-bottom:8px;display:flex;gap:6px;align-items:center}
+.rep-b h3 small{margin-left:auto;font-weight:700;color:var(--muted)}
+.rep-b ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:14px;line-height:1.35}
+.rep-b li span{color:var(--muted);font-size:13px}
+.rtab{margin-top:14px;display:grid}
+.rrow{display:grid;grid-template-columns:1.5fr 1fr 1.1fr .9fr;gap:4px 10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px;align-items:center}
+.rrow.h{font-size:12px;font-weight:700;color:var(--muted);border-bottom-width:2px}
+.rrow>:not(:first-child){text-align:right}
+.rrow small{display:block;font-size:12px;font-weight:700}
+@media (max-width:560px){.rrow{grid-template-columns:1fr 1fr 1fr}.rrow>:first-child{grid-column:1/-1}.rrow>:nth-child(2){text-align:left}}
+.mhist{width:100%;border-collapse:collapse;font-size:14px}
+.mhist td,.mhist th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
+.mhist td:first-child,.mhist th:first-child{text-align:left}
 
 /* ---------- lista ---------- */
 .addbar{display:flex;gap:8px;flex-wrap:wrap}
@@ -502,7 +518,7 @@ const COLORS=['#3fa34d','#d9534f','#e8a417','#c27a32','#a0522d','#2f8fd1','#3bb3
 const EMOJIS=['🥦','🍎','🍌','🥕','🍅','🥩','🍗','🐟','🥚','🧀','🥛','🍚','🍝','🥫','🫘','🍞','☕','🥤','🍺','🍷','🧃','🍕','🍦','🍫','🍪','🧽','🧼','🧴','🧻','🪥','🐶','🐱','👶','💊','🏠','💡','🎉','🛒'];
 const OLD_PAYS=['Pix','Débito','Crédito','Vale-alimentação','Dinheiro'],DEF_PAYS=['Pix','Vale-alimentação'];
 const payLook=k=>{const n=norm(k);return /pix/.test(n)?{e:'⚡',c:'#32bcad'}:/vale|vr|va\b|alimenta|refei/.test(n)?{e:'🍽️',c:'#ff8a3d'}:/dinheiro/.test(n)?{e:'💵',c:'#3fa34d'}:{e:'💳',c:'#7b4fd0'}};
-const WIDGETS=[['saldo','💰 Gasto e orçamento'],['base','📋 Planejamento (custo base e lista)'],['pagamento','💳 Como pagamos (Pix, vale…)'],['cats','🧺 Por categoria'],['meses','📊 Últimos 6 meses'],['top','🏆 O que mais pesou'],['precos','📈 Preços subindo e caindo'],['mercados','🏪 Mercados'],['economia','🐷 Economia vs média']];
+const WIDGETS=[['saldo','💰 Gasto e orçamento'],['relatorio','📑 Relatório: este mês × anterior'],['base','📋 Planejamento (custo base e lista)'],['pagamento','💳 Como pagamos (Pix, vale…)'],['cats','🧺 Por categoria'],['meses','📊 Últimos 6 meses'],['top','🏆 O que mais pesou'],['precos','📈 Preços subindo e caindo'],['mercados','🏪 Mercados'],['economia','🐷 Economia vs média']];
 
 /* Sugestões: [nome, categoria, unidade, qtd/mês, preço médio estimado (R$, fim de 2026), todo mês?] */
 const SEED=[
@@ -530,7 +546,7 @@ function applyPrefs(){if(prefs.theme==='auto')delete document.documentElement.da
 /* Tudo numa tabela: produto (p_…), compra (c_…) e config. Cópia local + fila para o Supabase. */
 const DEF_CFG=()=>({budget:0,cats:{},catList:null,people:['',''],stores:[],pays:[...DEF_PAYS],widgets:{}});
 let P={}, C={}, cfg=DEF_CFG(), outbox={}, db=null, mode='carregando', SC={};
-let curMonth=today().slice(0,7), view='', pCat='todos', editingP=null, editingC=null, editingCat=null, buyFromCart=false, popId=null;
+let repOpen=false,curMonth=today().slice(0,7), view='', pCat='todos', editingP=null, editingC=null, editingCat=null, buyFromCart=false, popId=null;
 const newIds=new Set();
 
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({P,C,cfg,outbox}))}catch(e){}}
@@ -611,6 +627,14 @@ const monthBuys=ym=>buys().filter(c=>c.date.startsWith(ym));
 function monthItems(ym){const out=[];for(const c of monthBuys(ym))for(const i of c.items||[])out.push({...i,store:c.store,total:(+i.qty||0)*(+i.price||0)});return out}
 const monthTotal=ym=>monthBuys(ym).reduce((s,c)=>s+buyTotal(c),0);
 function byCat(ym){const m={};for(const i of monthItems(ym)){const k=(P[i.pid]?.cat)||i.cat||'outros';m[k]=(m[k]||0)+i.total}return m}
+/* resumo por produto num mês: quantidade, total e preço médio pago */
+function monthProd(ym){const m={};for(const i of monthItems(ym)){const k=i.pid||'n:'+norm(i.name),o=m[k]||(m[k]={pid:i.pid,name:P[i.pid]?.name||i.name,cat:P[i.pid]?.cat||i.cat,q:0,v:0});o.q+=+i.qty||0;o.v+=i.total}return m}
+function compareMonths(ym){
+  const a=monthProd(addMonth(ym,-1)),b=monthProd(ym);
+  return [...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>{const x=a[k],y=b[k],o=y||x,pa=x?.q?x.v/x.q:null,pb=y?.q?y.v/y.q:null;
+    return {k,pid:o.pid,name:o.name,cat:o.cat,unit:P[o.pid]?.unit||'',qa:x?.q||0,qb:y?.q||0,va:x?.v||0,vb:y?.v||0,pa,pb,pd:pa&&pb?(pb-pa)/pa:null}});
+}
+const fq=(v,u)=>fN(Math.round(v*100)/100)+(/kg/i.test(u||'')&&!/\d/.test(u)?' kg':'');
 const baseCost=()=>prods().filter(p=>p.monthly).reduce((s,p)=>s+(+p.qty||1)*pStats(p).avg,0);
 const listItems=()=>prods().filter(p=>p.list);
 const unitPrice=p=>num(p.list.price)>0?num(p.list.price):pStats(p).avg;
@@ -666,6 +690,31 @@ function rMes(){
     ${bud?(tot>bud?`<span class="pill bad">⚠️ passou ${brl(tot-bud)}</span>`:`<span class="pill ok">💰 restam ${brl(bud-tot)}</span>`):''}
     ${bud&&isCur&&tot<bud?`<span class="pill">📅 ${brl((bud-tot)/left)}/dia até dia ${dim}</span>`:''}</div>
     <div class="row" style="margin-top:12px"><button class="btn sm" data-budget>${bud?'✏️ Orçamento':'💰 Definir orçamento'}</button><a class="btn sm" href="#lista">🛒 Ir para a lista</a></div></div></div>`);
+  if(W('relatorio')){
+    const pm=addMonth(curMonth,-1),mA=MESES[+pm.slice(5)-1],mB=MESES[+curMonth.slice(5)-1],R=compareMonths(curMonth);
+    const tA=monthTotal(pm),qA=R.reduce((s,r)=>s+r.qa,0),qB=R.reduce((s,r)=>s+r.qb,0),dT=tot-tA,dQ=qB-qA;
+    const both=R.filter(r=>r.qa&&r.qb),caro=both.filter(r=>r.pd>=.01).sort((a,b)=>b.pd-a.pd),barato=both.filter(r=>r.pd<=-.01).sort((a,b)=>a.pd-b.pd);
+    const mais=both.filter(r=>r.qb>r.qa).sort((a,b)=>(b.qb-b.qa)-(a.qb-a.qa)),menos=both.filter(r=>r.qb<r.qa).sort((a,b)=>(b.qa-b.qb)-(a.qa-a.qb));
+    const novos=R.filter(r=>r.qb&&!r.qa),faltou=R.filter(r=>r.qa&&!r.qb).sort((a,b)=>b.va-a.va);
+    const box=(ic,t,list,fmt,hint)=>`<div class="rep-b"><h3>${ic} ${t}<small>${list.length||''}</small></h3>${list.length?`<ul>${list.slice(0,repOpen?99:5).map(fmt).join('')}</ul>${!repOpen&&list.length>5?`<span class="small muted">+${list.length-5}…</span>`:''}`:`<span class="small muted">${hint}</span>`}</div>`;
+    const nm=r=>`${catOf(r.cat).e} <b>${esc(r.name)}</b>`;
+    out.push(`<div class="card wide"><div class="card-h"><h2><span class="ic">📑</span>${cap(mB)} × ${mA}</h2>${R.length?`<button class="btn sm ghost" data-rep>${repOpen?'Resumir':'Ver tudo'}</button>`:''}</div>
+    ${!R.length?`<p class="muted" style="margin:0">Quando houver compras em ${mA} e ${mB}, aparece aqui o que ficou mais caro, mais barato e o que vocês compraram a mais ou a menos.</p>`
+    :`<p class="rep-head">${tA&&tot?`Em ${mB} vocês gastaram <b>${brl(tot)}</b>, <b class="${dT>0?'up':'down'}">${brl(Math.abs(dT))} ${dT>0?'a mais':'a menos'}</b> que em ${mA} (${brl(tA)}).`:tot?`Em ${mB} vocês gastaram <b>${brl(tot)}</b>. Não há compras em ${mA} para comparar.`:`Ainda não há compras em ${mB}. Em ${mA} foram <b>${brl(tA)}</b>.`}
+      ${tA&&tot?` Levaram <b>${fN(qB)}</b> itens (${dQ?`<b>${fN(Math.abs(dQ))} ${dQ>0?'a mais':'a menos'}</b>`:'a mesma quantidade'}).`:''}${caro.length||barato.length?` ${[caro.length?`${caro.length} produto${caro.length===1?' ficou':'s ficaram'} mais caro${caro.length===1?'':'s'}`:'',barato.length?`${barato.length} ${caro.length?'':`produto${barato.length===1?' ficou':'s ficaram'} `}mais barato${barato.length===1?'':'s'}`:''].filter(Boolean).join(' e ')}.`:''}</p>
+    <div class="rep-g">
+      ${box('📈','Ficou mais caro',caro,r=>`<li>${nm(r)}<br><span>${brl(r.pa)} → ${brl(r.pb)}</span> <b class="up">+${Math.round(r.pd*100)}%</b></li>`,'Nenhum produto subiu de preço.')}
+      ${box('📉','Ficou mais barato',barato,r=>`<li>${nm(r)}<br><span>${brl(r.pa)} → ${brl(r.pb)}</span> <b class="down">${Math.round(r.pd*100)}%</b></li>`,'Nenhum produto baixou de preço.')}
+      ${box('➕','Compraram mais',mais,r=>`<li>${nm(r)}: <b>${fq(r.qb-r.qa,r.unit)} a mais</b><br><span>${fq(r.qa,r.unit)} em ${mA} → ${fq(r.qb,r.unit)} agora</span></li>`,'Nada foi comprado em maior quantidade.')}
+      ${box('➖','Compraram menos',menos,r=>`<li>${nm(r)}: <b>${fq(r.qa-r.qb,r.unit)} a menos</b><br><span>${fq(r.qa,r.unit)} em ${mA} → ${fq(r.qb,r.unit)} agora</span></li>`,'Nada foi comprado em menor quantidade.')}
+      ${box('🆕','Novos este mês',novos,r=>`<li>${nm(r)} <span>· ${fq(r.qb,r.unit)} por ${brl(r.vb)}</span></li>`,`Tudo que compraram já tinha aparecido em ${mA}.`)}
+      ${box('⏳',curMonth===today().slice(0,7)?'Ainda não compraram':'Não compraram',faltou,r=>`<li>${nm(r)} <span>· ${fq(r.qa,r.unit)} em ${mA} (${brl(r.va)})</span></li>`,`Tudo de ${mA} foi comprado de novo.`)}
+    </div>
+    ${repOpen?`<div class="rtab"><div class="rrow h"><span>Produto</span><span>Quantidade</span><span>Preço un.</span><span>Total</span></div>${R.sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||a.name.localeCompare(b.name,'pt-BR')).map(r=>{const dq=r.qb-r.qa,dv=r.vb-r.va;return `<div class="rrow"><span>${nm(r)}</span>
+      <span>${fq(r.qa,r.unit)} → ${fq(r.qb,r.unit)}${dq?`<small class="${dq>0?'up':'down'}">${dq>0?'+':'−'}${fq(Math.abs(dq),r.unit)}</small>`:'<small class="muted">igual</small>'}</span>
+      <span>${r.pa?brl(r.pa):'—'} → ${r.pb?brl(r.pb):'—'}${r.pd!=null?`<small class="${r.pd>0?'up':r.pd<0?'down':'muted'}">${r.pd>0?'+':''}${Math.round(r.pd*100)}%</small>`:''}</span>
+      <span>${brl(r.vb)}${dv?`<small class="${dv>0?'up':'down'}">${dv>0?'+':'−'}${brl(Math.abs(dv))}</small>`:''}</span></div>`}).join('')}</div>`:''}`}
+    </div>`)}
   if(W('base')){const L=listItems(),bc=baseCost();out.push(`<div class="card"><div class="card-h"><h2><span class="ic">📋</span>Planejamento</h2></div><div class="mini">
     <div><span>Custo base do mês</span><b class="num" data-money="${bc}" data-key="base"></b><span>${prods().filter(p=>p.monthly).length} itens “todo mês”</span></div>
     <div><span>Lista atual</span><b class="num" data-money="${L.reduce((s,p)=>s+lineTotal(p),0)}" data-key="lst"></b><span>${L.length} itens · ${L.filter(p=>p.list.cart).length} no carrinho</span></div></div>
@@ -896,6 +945,10 @@ function openProd(p){
   if(p){const s=pStats(p);$('dpStats').innerHTML=`<div class="stats4"><div>Preço médio<b class="num">${brl(s.avg)}</b></div><div>Último<b class="num">${s.last?brl(s.last.price):'—'}</b></div><div>Menor / maior<b class="num">${s.min!=null?brl(s.min)+' / '+brl(s.max):'—'}</b></div><div>Gasto/mês<b class="num">${s.perMonth?brl(s.perMonth):'—'}</b></div></div>
     ${s.real?'':'<p class="small muted" style="margin:0">Ainda sem compras registradas — usando o preço de referência.</p>'}
     ${spark(s.e)}
+    ${(()=>{const bm={};for(const x of s.e){const m=x.date.slice(0,7);bm[m]=bm[m]||{q:0,v:0};bm[m].q+=x.qty||1;bm[m].v+=(x.qty||1)*x.price}
+      const ms=Object.keys(bm).sort().reverse().slice(0,12);if(!ms.length)return '';
+      return `<div><b class="small">Mês a mês</b><table class="mhist"><thead><tr><th>Mês</th><th>Qtd</th><th>Preço médio</th><th>Variação</th></tr></thead><tbody>${ms.map((m,i)=>{const o=bm[m],pr=o.v/o.q,prev=ms[i+1]&&bm[ms[i+1]],pp=prev?prev.v/prev.q:null,d=pp?(pr-pp)/pp:null,dq=prev?o.q-prev.q:0;
+        return `<tr><td>${MES3[+m.slice(5)-1]}/${m.slice(2,4)}</td><td>${fq(o.q,p.unit)}${prev&&dq?` <span class="small ${dq>0?'up':'down'}">(${dq>0?'+':'−'}${fq(Math.abs(dq),p.unit)})</span>`:''}</td><td class="num">${brl(pr)}</td><td class="${d>0.005?'up':d<-0.005?'down':'muted'}">${d==null?'—':(d>0?'▲ +':d<0?'▼ ':'')+Math.round(d*100)+'%'}</td></tr>`}).join('')}</tbody></table></div>`})()}
     ${s.stores.length?`<div><b class="small">Preço médio por mercado</b><ol class="rank" style="margin-top:8px">${s.stores.map((x,i)=>`<li><span>${i===0&&s.stores.length>1?'🥇':'🏪'}</span><span>${esc(x.s)} <span class="small muted">· ${x.n}×</span></span><b class="num">${brl(x.avg)}</b></li>`).join('')}</ol></div>`:''}
     ${s.e.length?`<table class="hist"><thead><tr><th>Data</th><th>Mercado</th><th>Qtd</th><th>Preço un.</th></tr></thead><tbody>${s.e.slice().reverse().slice(0,12).map(x=>`<tr><td>${new Date(x.date+'T12:00').toLocaleDateString('pt-BR')}</td><td>${esc(x.store||'—')}</td><td>${fN(x.qty)}</td><td class="num">${brl(x.price)}</td></tr>`).join('')}</tbody></table>`:''}`}
   else $('dpStats').innerHTML='';
@@ -1061,7 +1114,7 @@ function confetti(n=120){
 
 /* ---------- geral ---------- */
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-document.addEventListener('click',e=>{if(e.target.closest('[data-sug]'))openSug();else if(e.target.closest('[data-budget]'))openBudget();else if(e.target.closest('[data-newprod]'))openProd(null)});
+document.addEventListener('click',e=>{if(e.target.closest('[data-rep]')){repOpen=!repOpen;play('tap');render();return}if(e.target.closest('[data-sug]'))openSug();else if(e.target.closest('[data-budget]'))openBudget();else if(e.target.closest('[data-newprod]'))openProd(null)});
 function moveMonth(n){curMonth=addMonth(curMonth,n);$('mLabel').style.setProperty('--dir',n>0?'14px':'-14px');play('tap');enterAnim();render()}
 $('mPrev').onclick=()=>moveMonth(-1);$('mNext').onclick=()=>moveMonth(1);
 function route(){const h=location.hash.slice(1),nv=['mes','lista','produtos','compras','ajustes'].includes(h)?h:'mes';if(view&&nv!==view)play('tap');view=nv;enterAnim();render();scrollTo({top:0,behavior:'auto'})}
